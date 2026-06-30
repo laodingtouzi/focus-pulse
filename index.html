@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Focus Pulse</title>
+<style>
+  :root {
+    --work-color: #ff6b6b;
+    --break-color: #4ecdc4;
+    --bg: #0f1117;
+    --card: #181b24;
+    --text: #e8eaf0;
+    --muted: #8a8fa3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .card {
+    background: var(--card);
+    border-radius: 24px;
+    padding: 40px;
+    width: 360px;
+    text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+  .mode-label {
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 16px;
+    transition: color 0.3s;
+  }
+  .ring-wrap {
+    position: relative;
+    width: 260px;
+    height: 260px;
+    margin: 0 auto 24px;
+  }
+  svg { transform: rotate(-90deg); }
+  .ring-bg { fill: none; stroke: rgba(255,255,255,0.06); stroke-width: 12; }
+  .ring-progress {
+    fill: none;
+    stroke-width: 12;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s linear, stroke 0.4s;
+  }
+  .time {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 52px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .controls { display: flex; gap: 12px; justify-content: center; margin-top: 8px; }
+  button {
+    border: none;
+    border-radius: 12px;
+    padding: 12px 20px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s;
+  }
+  button:active { transform: scale(0.96); }
+  .primary { background: var(--work-color); color: white; }
+  .secondary { background: rgba(255,255,255,0.08); color: var(--text); }
+  .secondary:hover { background: rgba(255,255,255,0.14); }
+  .stats {
+    margin-top: 28px;
+    display: flex;
+    justify-content: space-around;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    padding-top: 20px;
+  }
+  .stat-num { font-size: 24px; font-weight: 700; }
+  .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mode-label" id="modeLabel">Focus</div>
+    <div class="ring-wrap">
+      <svg width="260" height="260">
+        <circle class="ring-bg" cx="130" cy="130" r="110"></circle>
+        <circle class="ring-progress" id="ring" cx="130" cy="130" r="110"></circle>
+      </svg>
+      <div class="time" id="time">25:00</div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="startBtn">Start</button>
+      <button class="secondary" id="resetBtn">Reset</button>
+      <button class="secondary" id="skipBtn">Skip</button>
+    </div>
+    <div class="stats">
+      <div>
+        <div class="stat-num" id="sessionCount">0</div>
+        <div class="stat-label">Sessions</div>
+      </div>
+      <div>
+        <div class="stat-num" id="focusMinutes">0</div>
+        <div class="stat-label">Focus min</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const WORK_SECONDS = 25 * 60;
+const BREAK_SECONDS = 5 * 60;
+const RADIUS = 110;
+const CIRC = 2 * Math.PI * RADIUS;
+
+const ring = document.getElementById('ring');
+const timeEl = document.getElementById('time');
+const modeLabel = document.getElementById('modeLabel');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+const skipBtn = document.getElementById('skipBtn');
+const sessionCountEl = document.getElementById('sessionCount');
+const focusMinutesEl = document.getElementById('focusMinutes');
+
+ring.style.strokeDasharray = CIRC;
+
+let isWork = true;
+let totalSeconds = WORK_SECONDS;
+let remaining = WORK_SECONDS;
+let running = false;
+let timerId = null;
+let sessionCount = 0;
+let focusMinutes = 0;
+
+function colorFor(mode) {
+  return mode ? 'var(--work-color)' : 'var(--break-color)';
+}
+
+function render() {
+  const mins = Math.floor(remaining / 60).toString().padStart(2, '0');
+  const secs = Math.floor(remaining % 60).toString().padStart(2, '0');
+  timeEl.textContent = `${mins}:${secs}`;
+  modeLabel.textContent = isWork ? 'Focus' : 'Break';
+  modeLabel.style.color = colorFor(isWork);
+  ring.style.stroke = colorFor(isWork);
+
+  const fraction = remaining / totalSeconds;
+  ring.style.strokeDashoffset = CIRC * (1 - fraction);
+
+  sessionCountEl.textContent = sessionCount;
+  focusMinutesEl.textContent = focusMinutes;
+}
+
+function tick() {
+  remaining -= 1;
+  if (remaining <= 0) {
+    if (isWork) {
+      sessionCount += 1;
+      focusMinutes += Math.round(WORK_SECONDS / 60);
+    }
+    switchMode();
+    return;
+  }
+  render();
+}
+
+function switchMode(autoStart = true) {
+  isWork = !isWork;
+  totalSeconds = isWork ? WORK_SECONDS : BREAK_SECONDS;
+  remaining = totalSeconds;
+  render();
+  if (!autoStart) {
+    pause();
+  }
+}
+
+function start() {
+  if (running) return;
+  running = true;
+  startBtn.textContent = 'Pause';
+  timerId = setInterval(tick, 1000);
+}
+
+function pause() {
+  running = false;
+  startBtn.textContent = 'Start';
+  clearInterval(timerId);
+}
+
+function reset() {
+  pause();
+  isWork = true;
+  totalSeconds = WORK_SECONDS;
+  remaining = WORK_SECONDS;
+  render();
+}
+
+startBtn.addEventListener('click', () => {
+  running ? pause() : start();
+});
+
+resetBtn.addEventListener('click', reset);
+
+skipBtn.addEventListener('click', () => {
+  const wasRunning = running;
+  pause();
+  switchMode(false);
+  if (wasRunning) start();
+});
+
+render();
+</script>
+</body>
+</html>
